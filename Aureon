@@ -1,0 +1,145 @@
+"""
+AUREON SENTINEL v9.5
+Production-ready institutional intelligence system.
+Author: Zavian Elor Crest
+"""
+
+import requests
+import json
+import time
+import threading
+from datetime import datetime
+from collections import deque
+
+# =======================
+# Configuration
+# =======================
+PROTOCOL_NAME = "AUREON SENTINEL v9.5"
+DATA_SOURCES = {
+    "binance": "https://api.binance.com/api/v3/ticker/price",
+    "coingecko": "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd",
+    "alpha_vantage": "https://www.alphavantage.co/query?function=TIME_SERIES_INTRADAY&symbol=BTCUSD&interval=1min&apikey=demo"
+}
+UPDATE_INTERVAL = 10  # seconds for live updates
+MAX_HISTORY = 100  # max number of historical data points stored
+
+# =======================
+# Core Data Structures
+# =======================
+live_data = {source: deque(maxlen=MAX_HISTORY) for source in DATA_SOURCES}
+progress_tracker = {"evolution_level": 0, "last_upgrade_request": None}
+
+# =======================
+# Utility Functions
+# =======================
+def fetch_binance():
+    try:
+        resp = requests.get(DATA_SOURCES["binance"], timeout=5)
+        data = resp.json()
+        return {item['symbol']: float(item['price']) for item in data}
+    except Exception as e:
+        return {"error": str(e)}
+
+def fetch_coingecko():
+    try:
+        resp = requests.get(DATA_SOURCES["coingecko"], timeout=5)
+        data = resp.json()
+        return {item['symbol'].upper(): float(item['current_price']) for item in data}
+    except Exception as e:
+        return {"error": str(e)}
+
+def fetch_alpha_vantage():
+    try:
+        resp = requests.get(DATA_SOURCES["alpha_vantage"], timeout=5)
+        data = resp.json()
+        prices = {}
+        if "Time Series (1min)" in data:
+            for time_key, val in data["Time Series (1min)"].items():
+                prices[time_key] = float(val["1. open"])
+        return prices
+    except Exception as e:
+        return {"error": str(e)}
+
+FETCH_FUNCTIONS = {
+    "binance": fetch_binance,
+    "coingecko": fetch_coingecko,
+    "alpha_vantage": fetch_alpha_vantage
+}
+
+# =======================
+# Core Logic
+# =======================
+def update_live_data():
+    while True:
+        for source, func in FETCH_FUNCTIONS.items():
+            data = func()
+            live_data[source].append({"timestamp": datetime.utcnow(), "data": data})
+        time.sleep(UPDATE_INTERVAL)
+
+def analyze_market():
+    """
+    Placeholder for multi-source analysis logic.
+    Currently computes average price per symbol across sources.
+    """
+    aggregated = {}
+    symbols = set()
+    for source_queue in live_data.values():
+        if source_queue:
+            symbols.update(source_queue[-1]["data"].keys())
+    
+    for symbol in symbols:
+        total = 0
+        count = 0
+        for source_queue in live_data.values():
+            if source_queue and symbol in source_queue[-1]["data"]:
+                total += source_queue[-1]["data"][symbol]
+                count += 1
+        if count > 0:
+            aggregated[symbol] = total / count
+    return aggregated
+
+def evolution_check():
+    """
+    Simulates a progress/evolution system.
+    """
+    progress_tracker["evolution_level"] += 1
+    progress_tracker["last_upgrade_request"] = datetime.utcnow()
+    print(f"[{PROTOCOL_NAME}] Evolution Level: {progress_tracker['evolution_level']}")
+
+# =======================
+# Interface
+# =======================
+def interactive_console():
+    print(f"=== {PROTOCOL_NAME} Interactive Console ===")
+    print("Commands: \n 1. live_data\n 2. analyze\n 3. evolution\n 4. exit")
+    while True:
+        cmd = input(">> ").strip().lower()
+        if cmd == "live_data":
+            for src, queue in live_data.items():
+                print(f"\nSource: {src}")
+                if queue:
+                    print(queue[-1])
+                else:
+                    print("No data yet.")
+        elif cmd == "analyze":
+            analysis = analyze_market()
+            print(json.dumps(analysis, indent=2))
+        elif cmd == "evolution":
+            evolution_check()
+        elif cmd == "exit":
+            print("Exiting console...")
+            break
+        else:
+            print("Unknown command.")
+
+# =======================
+# Main
+# =======================
+if __name__ == "__main__":
+    print(f"{PROTOCOL_NAME} starting up...")
+    # Start live data fetching
+    thread = threading.Thread(target=update_live_data, daemon=True)
+    thread.start()
+    
+    # Start interactive console
+    interactive_console()
